@@ -82,6 +82,17 @@ export function SecuritySettingsModal({
     }
   }, [isOpen, tab, loadSessions]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, busy, onClose]);
+
   if (!isOpen) return null;
 
   async function handleChangeMasterPassword(e: FormEvent<HTMLFormElement>) {

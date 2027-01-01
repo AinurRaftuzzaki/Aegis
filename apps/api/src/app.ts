@@ -7,6 +7,7 @@ import { createDatabase, type AegisDatabase } from './db/connection.js';
 import { SessionRepository, UserRepository, VaultRepository } from './db/repositories.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerVaultRoutes } from './routes/vault.js';
+import { registerSecurityHeaders } from './security/headers.js';
 
 export interface BuildAppOptions {
   db?: AegisDatabase | undefined;
@@ -42,6 +43,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(rateLimit, {
     global: false,
   });
+
+  registerSecurityHeaders(app);
 
   const users = new UserRepository(db);
   const sessions = new SessionRepository(db);

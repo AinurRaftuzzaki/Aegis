@@ -1,12 +1,16 @@
 import Link from 'next/link';
 import { APP_NAME, CRYPTO_FORMAT_VERSION } from '@aegis/shared';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function HomePage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <div className="mb-4 inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-          Zero-Knowledge Architecture • Format v{CRYPTO_FORMAT_VERSION}
+    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-xl sm:p-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+            Zero-Knowledge Architecture • Format v{CRYPTO_FORMAT_VERSION}
+          </div>
+          <ThemeToggle />
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">{APP_NAME}</h1>
         <p className="mt-3 text-slate-300">

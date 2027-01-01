@@ -13,6 +13,7 @@ import { VaultEntryList } from '@/components/vault/VaultEntryList';
 import { VaultEntryModal, type VaultEntryFormValues } from '@/components/vault/VaultEntryModal';
 import { PasswordGeneratorPanel } from '@/components/vault/PasswordGeneratorPanel';
 import { SecuritySettingsModal } from '@/components/vault/SecuritySettingsModal';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function VaultPage() {
   const router = useRouter();
@@ -276,7 +277,8 @@ export default function VaultPage() {
           </div>
           <h1 className="mt-2 text-xl font-bold text-white">{user.email}</h1>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => setShowGenerator((prev) => !prev)}
