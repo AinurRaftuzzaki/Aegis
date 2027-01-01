@@ -23,7 +23,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const app = Fastify({
     logger: {
       level: process.env['NODE_ENV'] === 'test' ? 'silent' : 'info',
-      redact: ['req.headers.cookie', 'req.body.kAuth', 'req.body.authKey'],
+      redact: [
+        'req.headers.cookie',
+        'req.body.kAuth',
+        'req.body.authKey',
+        'req.body.currentKAuth',
+        'req.body.newKAuth',
+      ],
     },
   });
 

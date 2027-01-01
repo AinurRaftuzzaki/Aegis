@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { DEFAULT_ARGON2ID_PARAMS } from '@aegis/shared';
-import { kdfParamsRequestSchema, loginSchema, registerSchema } from '../schemas/auth.js';
+import {
+  changeMasterPasswordSchema,
+  kdfParamsRequestSchema,
+  loginSchema,
+  registerSchema,
+} from '../schemas/auth.js';
 import { normalizeEmail, type SessionRepository, type UserRepository } from '../db/repositories.js';
 import { hashAuthKey, hashSessionToken, verifyAuthKey } from '../security/auth-hash.js';
 import {
@@ -230,6 +235,114 @@ export async function registerAuthRoutes(
         kdfParams: auth.user.kdfParams,
       },
       sessionId: auth.session.id,
+    });
+  });
+
+  app.get('/auth/sessions', async (request, reply) => {
+    const auth = authenticateRequest(request, sessions, users);
+    if (!auth) {
+      return reply.code(401).send({
+        error: 'Unauthorized',
+        message: 'Authentication required',
+      });
+    }
+
+    const active = sessions.listActiveByUserId(auth.user.id);
+    return reply.code(200).send({
+      sessions: active.map((s) => ({
+        id: s.id,
+        userAgent: s.userAgent,
+        ipAddress: s.ipAddress,
+        createdAt: s.createdAt,
+        lastSeenAt: s.lastSeenAt,
+        expiresAt: s.expiresAt,
+        isCurrent: s.id === auth.session.id,
+      })),
+    });
+  });
+
+  app.post('/auth/logout-all', async (request, reply) => {
+    const auth = authenticateRequest(request, sessions, users);
+    if (!auth) {
+      return reply.code(401).send({
+        error: 'Unauthorized',
+        message: 'Authentication required',
+      });
+    }
+
+    const revokedCount = sessions.revokeAllForUser(auth.user.id);
+    clearSessionCookie(reply);
+    return reply.code(200).send({ ok: true, revokedCount });
+  });
+
+  app.post('/auth/change-master-password', async (request, reply) => {
+    const auth = authenticateRequest(request, sessions, users);
+    if (!auth) {
+      return reply.code(401).send({
+        error: 'Unauthorized',
+        message: 'Authentication required',
+      });
+    }
+
+    const parsed = changeMasterPasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'ValidationError',
+        message: 'Invalid master password change payload',
+      });
+    }
+
+    const {
+      currentKAuth,
+      newKdfSalt,
+      newKdfParams,
+      newKAuth,
+      expectedVaultVersion,
+      newEncryptedVault,
+    } = parsed.data;
+
+    const validCurrent = await verifyAuthKey(currentKAuth, auth.user.authKeyHash);
+    if (!validCurrent) {
+      return reply.code(401).send({
+        error: 'InvalidCredentials',
+        message: 'Current master password is incorrect',
+      });
+    }
+
+    const newAuthKeyHash = await hashAuthKey(newKAuth);
+    const updatedVault = users.updateMasterCredentialsAndVault({
+      userId: auth.user.id,
+      kdfSalt: newKdfSalt,
+      kdfParams: newKdfParams,
+      authKeyHash: newAuthKeyHash,
+      expectedVaultVersion,
+      newEnvelopeJson: JSON.stringify(newEncryptedVault),
+    });
+
+    if (!updatedVault) {
+      return reply.code(409).send({
+        error: 'VersionConflict',
+        message: 'Vault version conflict. Reload vault before changing master password.',
+      });
+    }
+
+    // Revoke all previous sessions and issue a fresh session cookie for this device
+    sessions.revokeAllForUser(auth.user.id);
+    const rawToken = generateSessionToken();
+    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+    const newSession = sessions.createSession({
+      userId: auth.user.id,
+      tokenHash: hashSessionToken(rawToken),
+      userAgent: request.headers['user-agent'] ?? null,
+      ipAddress: request.ip,
+      expiresAt,
+    });
+    setSessionCookie(reply, rawToken);
+
+    return reply.code(200).send({
+      ok: true,
+      vaultVersion: updatedVault.version,
+      sessionId: newSession.id,
     });
   });
 }

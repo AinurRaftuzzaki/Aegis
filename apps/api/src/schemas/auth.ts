@@ -34,3 +34,12 @@ export const loginSchema = z.object({
   email: z.string().trim().email().max(254),
   kAuth: z.string().min(32).max(128).regex(base64UrlRegex),
 });
+
+export const changeMasterPasswordSchema = z.object({
+  currentKAuth: z.string().min(32).max(128).regex(base64UrlRegex),
+  newKdfSalt: z.string().min(20).max(128).regex(base64UrlRegex),
+  newKdfParams: argon2idParamsSchema,
+  newKAuth: z.string().min(32).max(128).regex(base64UrlRegex),
+  expectedVaultVersion: z.number().int().min(1),
+  newEncryptedVault: encryptedEnvelopeSchema,
+});

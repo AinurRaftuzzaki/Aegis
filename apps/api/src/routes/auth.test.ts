@@ -199,4 +199,87 @@ describe('Auth API', () => {
 
     await app.close();
   });
+
+  it('lists active sessions, revokes all on logout-all, and changes master password', async () => {
+    const app = await buildApp({ databaseUrl: ':memory:', authRateLimitMax: 50 });
+    const payload = createRegisterPayload('rotate@example.com');
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload,
+    });
+    expect(regRes.statusCode).toBe(201);
+    const cookie1 = extractSessionCookie(regRes.headers['set-cookie']).split(';')[0] ?? '';
+
+    const sessionsRes = await app.inject({
+      method: 'GET',
+      url: '/auth/sessions',
+      headers: { cookie: cookie1 },
+    });
+    expect(sessionsRes.statusCode).toBe(200);
+    expect(sessionsRes.json().sessions).toHaveLength(1);
+    expect(sessionsRes.json().sessions[0].isCurrent).toBe(true);
+
+    // Change master password with wrong currentKAuth -> 401
+    const newKAuth = crypto.randomBytes(32).toString('base64url');
+    const newSalt = crypto.randomBytes(16).toString('base64url');
+    const wrongChange = await app.inject({
+      method: 'POST',
+      url: '/auth/change-master-password',
+      headers: { cookie: cookie1 },
+      payload: {
+        currentKAuth: crypto.randomBytes(32).toString('base64url'),
+        newKdfSalt: newSalt,
+        newKdfParams: { ...DEFAULT_ARGON2ID_PARAMS },
+        newKAuth,
+        expectedVaultVersion: 1,
+        newEncryptedVault: payload.initialVault,
+      },
+    });
+    expect(wrongChange.statusCode).toBe(401);
+
+    // Change master password with valid currentKAuth -> 200 and bumps version
+    const goodChange = await app.inject({
+      method: 'POST',
+      url: '/auth/change-master-password',
+      headers: { cookie: cookie1 },
+      payload: {
+        currentKAuth: payload.kAuth,
+        newKdfSalt: newSalt,
+        newKdfParams: { ...DEFAULT_ARGON2ID_PARAMS },
+        newKAuth,
+        expectedVaultVersion: 1,
+        newEncryptedVault: payload.initialVault,
+      },
+    });
+    expect(goodChange.statusCode).toBe(200);
+    expect(goodChange.json().vaultVersion).toBe(2);
+
+    const cookie2 = extractSessionCookie(goodChange.headers['set-cookie']).split(';')[0] ?? '';
+
+    // Old session cookie1 was revoked
+    const oldMe = await app.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: cookie1 },
+    });
+    expect(oldMe.statusCode).toBe(401);
+
+    // Logout all devices revokes cookie2
+    const logoutAllRes = await app.inject({
+      method: 'POST',
+      url: '/auth/logout-all',
+      headers: { cookie: cookie2 },
+    });
+    expect(logoutAllRes.statusCode).toBe(200);
+
+    const meAfterAll = await app.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: cookie2 },
+    });
+    expect(meAfterAll.statusCode).toBe(401);
+
+    await app.close();
+  });
 });

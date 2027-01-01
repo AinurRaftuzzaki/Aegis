@@ -12,6 +12,7 @@ import { useVaultSession } from '@/lib/vault-session';
 import { VaultEntryList } from '@/components/vault/VaultEntryList';
 import { VaultEntryModal, type VaultEntryFormValues } from '@/components/vault/VaultEntryModal';
 import { PasswordGeneratorPanel } from '@/components/vault/PasswordGeneratorPanel';
+import { SecuritySettingsModal } from '@/components/vault/SecuritySettingsModal';
 
 export default function VaultPage() {
   const router = useRouter();
@@ -23,6 +24,7 @@ export default function VaultPage() {
     idleTimeoutSeconds,
     idleSecondsRemaining,
     setIdleTimeoutSeconds,
+    setUnlockedSession,
     lock,
     logout,
   } = useVaultSession();
@@ -50,6 +52,7 @@ export default function VaultPage() {
   const [editingEntry, setEditingEntry] = useState<VaultEntry | null>(null);
   const [prefilledPassword, setPrefilledPassword] = useState<string | undefined>(undefined);
   const [showGenerator, setShowGenerator] = useState(false);
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
 
   const loadAndDecryptVault = useCallback(async () => {
     if (!encryptionKey) return;
@@ -283,6 +286,13 @@ export default function VaultPage() {
           </button>
           <button
             type="button"
+            onClick={() => setIsSecurityModalOpen(true)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+          >
+            Keamanan & Cadangan
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setEditingEntry(null);
               setPrefilledPassword(undefined);
@@ -473,6 +483,30 @@ export default function VaultPage() {
           setPrefilledPassword(undefined);
         }}
         onSave={handleSaveEntry}
+      />
+
+      <SecuritySettingsModal
+        isOpen={isSecurityModalOpen}
+        userEmail={user.email}
+        entries={entries}
+        vaultVersion={vaultVersion}
+        onClose={() => setIsSecurityModalOpen(false)}
+        onMasterPasswordChanged={(newKey, newVersion) => {
+          setUnlockedSession(user, newKey);
+          setVaultVersion(newVersion);
+        }}
+        onImportEntries={async (imported) => {
+          const existingIds = new Set(entries.map((e) => e.id));
+          const normalized = imported.map((item) =>
+            existingIds.has(item.id) ? { ...item, id: globalThis.crypto.randomUUID() } : item,
+          );
+          await persistEntries([...normalized, ...entries]);
+        }}
+        onLoggedOutAll={() => {
+          setEntries([]);
+          void clipboardManagerRef.current?.clearNow();
+          void logout().then(() => router.push('/login'));
+        }}
       />
     </main>
   );

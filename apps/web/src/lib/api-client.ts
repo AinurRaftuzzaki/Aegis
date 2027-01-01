@@ -114,3 +114,43 @@ export function updateVault(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export interface SessionInfo {
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export function fetchSessions(): Promise<{ sessions: SessionInfo[] }> {
+  return requestJson<{ sessions: SessionInfo[] }>('/auth/sessions', {
+    method: 'GET',
+  });
+}
+
+export function logoutAllDevices(): Promise<{ ok: boolean; revokedCount: number }> {
+  return requestJson<{ ok: boolean; revokedCount: number }>('/auth/logout-all', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function changeMasterPassword(payload: {
+  currentKAuth: string;
+  newKdfSalt: string;
+  newKdfParams: Argon2idParams;
+  newKAuth: string;
+  expectedVaultVersion: number;
+  newEncryptedVault: EncryptedVaultEnvelopeV1;
+}): Promise<{ ok: boolean; vaultVersion: number; sessionId: string }> {
+  return requestJson<{ ok: boolean; vaultVersion: number; sessionId: string }>(
+    '/auth/change-master-password',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
