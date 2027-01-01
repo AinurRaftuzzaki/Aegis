@@ -4,8 +4,9 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { APP_NAME, type HealthResponse } from '@aegis/shared';
 import { createDatabase, type AegisDatabase } from './db/connection.js';
-import { SessionRepository, UserRepository } from './db/repositories.js';
+import { SessionRepository, UserRepository, VaultRepository } from './db/repositories.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerVaultRoutes } from './routes/vault.js';
 
 export interface BuildAppOptions {
   db?: AegisDatabase | undefined;
@@ -30,6 +31,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(cors, {
     origin: options.corsOrigin ?? process.env['CORS_ORIGIN'] ?? 'http://localhost:3000',
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   });
   await app.register(rateLimit, {
     global: false,
@@ -37,6 +39,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   const users = new UserRepository(db);
   const sessions = new SessionRepository(db);
+  const vaults = new VaultRepository(db);
 
   app.get('/health', async (): Promise<HealthResponse> => {
     return {
@@ -51,6 +54,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     sessions,
     rateLimitMax: options.authRateLimitMax ?? 20,
     rateLimitWindowMs: options.authRateLimitWindowMs ?? 60_000,
+  });
+
+  await registerVaultRoutes(app, {
+    users,
+    sessions,
+    vaults,
   });
 
   if (ownsDb) {

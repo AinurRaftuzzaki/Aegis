@@ -92,3 +92,25 @@ export function fetchMe(): Promise<AuthUserResponse> {
     method: 'GET',
   });
 }
+
+export interface VaultResponse {
+  version: number;
+  envelope: EncryptedVaultEnvelopeV1;
+  updatedAt: string;
+}
+
+export function fetchVault(): Promise<VaultResponse> {
+  return requestJson<VaultResponse>('/vault', {
+    method: 'GET',
+  });
+}
+
+export function updateVault(payload: {
+  expectedVersion: number;
+  envelope: EncryptedVaultEnvelopeV1;
+}): Promise<VaultResponse> {
+  return requestJson<VaultResponse>('/vault', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
