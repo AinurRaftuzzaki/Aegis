@@ -1,0 +1,94 @@
+import type { Argon2idParams, EncryptedVaultEnvelopeV1, KdfAlgorithm } from '@aegis/shared';
+
+const API_BASE_URL = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:4000';
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'content-type': 'application/json',
+      ...(init.headers ?? {}),
+    },
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const code = typeof data['error'] === 'string' ? data['error'] : 'RequestFailed';
+    const message =
+      typeof data['message'] === 'string' ? data['message'] : `HTTP ${response.status}`;
+    throw new ApiError(response.status, code, message);
+  }
+
+  return data as T;
+}
+
+export interface KdfParamsResponse {
+  kdfAlg: KdfAlgorithm;
+  kdfSalt: string;
+  kdfParams: Argon2idParams;
+}
+
+export interface AuthUserResponse {
+  user: {
+    id: string;
+    email: string;
+    kdfAlg?: KdfAlgorithm;
+    kdfSalt?: string;
+    kdfParams?: Argon2idParams;
+  };
+  vaultVersion?: number;
+  sessionId: string;
+}
+
+export function fetchKdfParams(email: string): Promise<KdfParamsResponse> {
+  return requestJson<KdfParamsResponse>('/auth/kdf-params', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function registerUser(payload: {
+  email: string;
+  kdfAlg: KdfAlgorithm;
+  kdfSalt: string;
+  kdfParams: Argon2idParams;
+  kAuth: string;
+  initialVault: EncryptedVaultEnvelopeV1;
+}): Promise<AuthUserResponse> {
+  return requestJson<AuthUserResponse>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function loginUser(payload: { email: string; kAuth: string }): Promise<AuthUserResponse> {
+  return requestJson<AuthUserResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function logoutUser(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>('/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function fetchMe(): Promise<AuthUserResponse> {
+  return requestJson<AuthUserResponse>('/auth/me', {
+    method: 'GET',
+  });
+}

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { APP_NAME, CRYPTO_FORMAT_VERSION } from '@aegis/shared';
 
 export default function HomePage() {
@@ -12,6 +13,21 @@ export default function HomePage() {
           Password manager edukatif dengan enkripsi sisi klien. Master password dan kunci enkripsi
           vault tidak pernah meninggalkan browser.
         </p>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href="/login"
+            className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          >
+            Masuk ke Vault
+          </Link>
+          <Link
+            href="/register"
+            className="rounded-lg border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-slate-100 transition hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-500"
+          >
+            Buat Akun Baru
+          </Link>
+        </div>
 
         <div
           role="note"
