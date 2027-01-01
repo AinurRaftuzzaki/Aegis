@@ -3,7 +3,7 @@ import { buildApp } from './app.js';
 
 describe('API health endpoint', () => {
   it('returns status ok on GET /health', async () => {
-    const app = buildApp();
+    const app = await buildApp({ databaseUrl: ':memory:' });
     const response = await app.inject({
       method: 'GET',
       url: '/health',
