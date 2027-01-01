@@ -1,17 +1,185 @@
 'use client';
 
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CRYPTO_FORMAT_VERSION, type VaultEntry, type VaultPayloadV1 } from '@aegis/shared';
+import { ApiError, fetchVault, updateVault } from '@/lib/api-client';
+import { decryptVault, encryptVault } from '@/lib/crypto';
 import { useVaultSession } from '@/lib/vault-session';
+import { VaultEntryList } from '@/components/vault/VaultEntryList';
+import { VaultEntryModal, type VaultEntryFormValues } from '@/components/vault/VaultEntryModal';
 
 export default function VaultPage() {
   const router = useRouter();
-  const { user, isUnlocked, lock, logout } = useVaultSession();
+  const { user, encryptionKey, isUnlocked, lock, logout } = useVaultSession();
+
+  const [entries, setEntries] = useState<VaultEntry[]>([]);
+  const [vaultVersion, setVaultVersion] = useState<number>(1);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<VaultEntry | null>(null);
+
+  const loadAndDecryptVault = useCallback(async () => {
+    if (!encryptionKey) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const remote = await fetchVault();
+      const decrypted = await decryptVault(remote.envelope, encryptionKey);
+      setEntries(decrypted.entries);
+      setVaultVersion(remote.version);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage('Gagal mendekripsi vault. Pastikan kunci sesi valid.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [encryptionKey]);
+
+  useEffect(() => {
+    if (isUnlocked && encryptionKey) {
+      void loadAndDecryptVault();
+    } else {
+      // Clear plaintext entries immediately when locked
+      setEntries([]);
+    }
+  }, [isUnlocked, encryptionKey, loadAndDecryptVault]);
+
+  async function persistEntries(nextEntries: VaultEntry[]) {
+    if (!encryptionKey) return;
+    setIsSaving(true);
+    setErrorMessage(null);
+    try {
+      const payload: VaultPayloadV1 = {
+        version: CRYPTO_FORMAT_VERSION,
+        updatedAt: new Date().toISOString(),
+        entries: nextEntries,
+      };
+      const envelope = await encryptVault(payload, encryptionKey);
+      const updated = await updateVault({
+        expectedVersion: vaultVersion,
+        envelope,
+      });
+      setEntries(nextEntries);
+      setVaultVersion(updated.version);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setErrorMessage(
+          'Konflik versi terdeteksi: vault telah diubah dari perangkat/tab lain. Muat ulang vault sebelum menyimpan.',
+        );
+      } else if (error instanceof ApiError) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage('Gagal mengenkripsi atau menyinkronkan vault.');
+      }
+      throw error;
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleSaveEntry(values: VaultEntryFormValues) {
+    const now = new Date().toISOString();
+    let nextEntries: VaultEntry[];
+
+    if (editingEntry) {
+      nextEntries = entries.map((item) =>
+        item.id === editingEntry.id
+          ? {
+              ...item,
+              title: values.title,
+              username: values.username,
+              password: values.password,
+              url: values.url || undefined,
+              notes: values.notes || undefined,
+              tags: values.tags,
+              updatedAt: now,
+            }
+          : item,
+      );
+    } else {
+      const newEntry: VaultEntry = {
+        id: globalThis.crypto.randomUUID(),
+        title: values.title,
+        username: values.username,
+        password: values.password,
+        url: values.url || undefined,
+        notes: values.notes || undefined,
+        tags: values.tags,
+        createdAt: now,
+        updatedAt: now,
+      };
+      nextEntries = [newEntry, ...entries];
+    }
+
+    await persistEntries(nextEntries);
+    setIsModalOpen(false);
+    setEditingEntry(null);
+    setToastMessage(editingEntry ? 'Entri diperbarui & dienkripsi.' : 'Entri ditambahkan.');
+  }
+
+  async function handleDeleteEntry(entryId: string) {
+    const nextEntries = entries.filter((item) => item.id !== entryId);
+    await persistEntries(nextEntries);
+    setToastMessage('Entri dihapus dari vault.');
+  }
+
+  async function handleCopy(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setToastMessage(`${label} disalin ke clipboard.`);
+    } catch {
+      setErrorMessage('Gagal menyalin ke clipboard.');
+    }
+  }
+
+  function handleLock() {
+    setEntries([]);
+    lock();
+  }
 
   async function handleLogout() {
+    setEntries([]);
     await logout();
     router.push('/login');
   }
+
+  const allTags = useMemo(() => {
+    const tagSet = new Set<string>();
+    for (const entry of entries) {
+      for (const tag of entry.tags) {
+        tagSet.add(tag);
+      }
+    }
+    return Array.from(tagSet).sort();
+  }, [entries]);
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (selectedTag && !entry.tags.includes(selectedTag)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.title.toLowerCase().includes(q) ||
+        entry.username.toLowerCase().includes(q) ||
+        (entry.url?.toLowerCase().includes(q) ?? false) ||
+        (entry.notes?.toLowerCase().includes(q) ?? false) ||
+        entry.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [entries, searchQuery, selectedTag]);
 
   if (!isUnlocked || !user) {
     return (
@@ -45,15 +213,30 @@ export default function VaultPage() {
     <main className="mx-auto max-w-4xl px-6 py-10">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
         <div>
-          <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-            Vault Terbuka (Kunci di Memori)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+              Vault Terbuka (Memori)
+            </span>
+            <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
+              Versi Sync v{vaultVersion}
+            </span>
+          </div>
           <h1 className="mt-2 text-xl font-bold text-white">{user.email}</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={lock}
+            onClick={() => {
+              setEditingEntry(null);
+              setIsModalOpen(true);
+            }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+          >
+            + Tambah Entri
+          </button>
+          <button
+            type="button"
+            onClick={handleLock}
             className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             Kunci Vault
@@ -68,12 +251,117 @@ export default function VaultPage() {
         </div>
       </header>
 
-      <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center">
-        <p className="text-sm text-slate-300">
-          Alur autentikasi zero-knowledge aktif. Sinkronisasi vault terenkripsi dan manajemen entri
-          akan ditambahkan pada Fase 7 dan Fase 8.
-        </p>
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200"
+        >
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => void loadAndDecryptVault()}
+            className="rounded-lg border border-rose-400/40 px-3 py-1 text-xs font-medium text-rose-100 hover:bg-rose-500/20"
+          >
+            Muat Ulang Vault
+          </button>
+        </div>
+      )}
+
+      {toastMessage && (
+        <div
+          aria-live="polite"
+          className="mt-4 flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
+        >
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            className="text-emerald-300 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <section className="mt-6 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="vault-search" className="sr-only">
+            Cari entri vault
+          </label>
+          <input
+            id="vault-search"
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari judul, username, URL, catatan, atau tag..."
+            className="min-w-[240px] flex-1 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          />
+          <span className="text-xs text-slate-400">
+            {filteredEntries.length} dari {entries.length} entri
+          </span>
+        </div>
+
+        {allTags.length > 0 && (
+          <div className="flex flex-wrap gap-2" aria-label="Filter berdasarkan tag">
+            <button
+              type="button"
+              onClick={() => setSelectedTag(null)}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                selectedTag === null
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              Semua
+            </button>
+            {allTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  selectedTag === tag
+                    ? 'bg-emerald-600 text-white'
+                    : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                #{tag}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-10 text-center text-sm text-slate-400">
+            Mengambil & mendekripsi vault di browser...
+          </div>
+        ) : (
+          <VaultEntryList
+            entries={filteredEntries}
+            onEdit={(entry) => {
+              setEditingEntry(entry);
+              setIsModalOpen(true);
+            }}
+            onDelete={handleDeleteEntry}
+            onCopy={handleCopy}
+          />
+        )}
       </section>
+
+      <footer className="mt-10 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-center text-xs text-amber-200/80">
+        Proyek edukatif & portofolio — belum diaudit keamanannya. Jangan simpan kredensial penting.
+      </footer>
+
+      <VaultEntryModal
+        isOpen={isModalOpen}
+        editingEntry={editingEntry}
+        isSaving={isSaving}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingEntry(null);
+        }}
+        onSave={handleSaveEntry}
+      />
     </main>
   );
 }
