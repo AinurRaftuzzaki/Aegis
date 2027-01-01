@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CRYPTO_FORMAT_VERSION, type VaultEntry, type VaultPayloadV1 } from '@aegis/shared';
 import { ApiError, fetchVault, updateVault } from '@/lib/api-client';
+import { ClipboardAutoClearManager, type ClipboardStatus } from '@/lib/clipboard';
 import { decryptVault, encryptVault } from '@/lib/crypto';
 import { useVaultSession } from '@/lib/vault-session';
 import { VaultEntryList } from '@/components/vault/VaultEntryList';
@@ -13,7 +14,17 @@ import { PasswordGeneratorPanel } from '@/components/vault/PasswordGeneratorPane
 
 export default function VaultPage() {
   const router = useRouter();
-  const { user, encryptionKey, isUnlocked, lock, logout } = useVaultSession();
+  const {
+    user,
+    encryptionKey,
+    isUnlocked,
+    lockReason,
+    idleTimeoutSeconds,
+    idleSecondsRemaining,
+    setIdleTimeoutSeconds,
+    lock,
+    logout,
+  } = useVaultSession();
 
   const [entries, setEntries] = useState<VaultEntry[]>([]);
   const [vaultVersion, setVaultVersion] = useState<number>(1);
@@ -21,6 +32,16 @@ export default function VaultPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [clipboardStatus, setClipboardStatus] = useState<ClipboardStatus | null>(null);
+  const clipboardManagerRef = useRef<ClipboardAutoClearManager | null>(null);
+
+  useEffect(() => {
+    const manager = new ClipboardAutoClearManager((status) => setClipboardStatus(status));
+    clipboardManagerRef.current = manager;
+    return () => {
+      manager.dispose();
+    };
+  }, []);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -139,8 +160,11 @@ export default function VaultPage() {
 
   async function handleCopy(value: string, label: string) {
     try {
-      await navigator.clipboard.writeText(value);
-      setToastMessage(`${label} disalin ke clipboard.`);
+      if (clipboardManagerRef.current) {
+        await clipboardManagerRef.current.copy(value, label, 20);
+      } else {
+        await navigator.clipboard.writeText(value);
+      }
     } catch {
       setErrorMessage('Gagal menyalin ke clipboard.');
     }
@@ -148,11 +172,13 @@ export default function VaultPage() {
 
   function handleLock() {
     setEntries([]);
-    lock();
+    void clipboardManagerRef.current?.clearNow();
+    lock('manual');
   }
 
   async function handleLogout() {
     setEntries([]);
+    await clipboardManagerRef.current?.clearNow();
     await logout();
     router.push('/login');
   }
@@ -190,8 +216,9 @@ export default function VaultPage() {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center shadow-xl">
           <h1 className="text-xl font-bold text-white">Vault Terkunci</h1>
           <p className="mt-2 text-sm text-slate-400">
-            Kunci enkripsi hanya disimpan di memori saat vault terbuka. Silakan masuk kembali untuk
-            menurunkan kunci dari master password Anda.
+            {lockReason === 'idle'
+              ? 'Vault dikunci otomatis karena tidak ada aktivitas. Kunci enkripsi telah dibuang dari memori.'
+              : 'Kunci enkripsi hanya disimpan di memori saat vault terbuka. Silakan masuk kembali untuk menurunkan kunci dari master password Anda.'}
           </p>
           <div className="mt-6 flex justify-center gap-3">
             <Link
@@ -223,6 +250,23 @@ export default function VaultPage() {
             <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
               Versi Sync v{vaultVersion}
             </span>
+            <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
+              Auto-lock: {Math.floor(idleSecondsRemaining / 60)}:
+              {String(idleSecondsRemaining % 60).padStart(2, '0')}
+            </span>
+            <label htmlFor="idle-timeout-select" className="sr-only">
+              Durasi kunci otomatis
+            </label>
+            <select
+              id="idle-timeout-select"
+              value={idleTimeoutSeconds}
+              onChange={(e) => setIdleTimeoutSeconds(Number(e.target.value))}
+              className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-xs text-slate-300"
+            >
+              <option value={60}>Idle 1m</option>
+              <option value={300}>Idle 5m</option>
+              <option value={900}>Idle 15m</option>
+            </select>
           </div>
           <h1 className="mt-2 text-xl font-bold text-white">{user.email}</h1>
         </div>
@@ -274,6 +318,25 @@ export default function VaultPage() {
             className="rounded-lg border border-rose-400/40 px-3 py-1 text-xs font-medium text-rose-100 hover:bg-rose-500/20"
           >
             Muat Ulang Vault
+          </button>
+        </div>
+      )}
+
+      {clipboardStatus && (
+        <div
+          aria-live="polite"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-200"
+        >
+          <span>
+            {clipboardStatus.label} disalin ke clipboard — akan dikosongkan otomatis dalam{' '}
+            <strong>{clipboardStatus.secondsRemaining} detik</strong>.
+          </span>
+          <button
+            type="button"
+            onClick={() => void clipboardManagerRef.current?.clearNow()}
+            className="rounded border border-cyan-400/40 px-2.5 py-1 font-medium text-cyan-100 hover:bg-cyan-500/20"
+          >
+            Kosongkan Sekarang
           </button>
         </div>
       )}
