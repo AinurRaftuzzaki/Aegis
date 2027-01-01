@@ -2,20 +2,51 @@
 
 import { useState } from 'react';
 import type { VaultEntry } from '@aegis/shared';
+import { checkPasswordBreach, type BreachCheckResult } from '@/lib/breach-check';
 
 interface VaultEntryListProps {
   entries: VaultEntry[];
+  duplicateCountByEntryId: Record<string, number>;
   onEdit: (entry: VaultEntry) => void;
   onDelete: (entryId: string) => Promise<void>;
   onCopy: (value: string, label: string) => Promise<void>;
 }
 
-export function VaultEntryList({ entries, onEdit, onDelete, onCopy }: VaultEntryListProps) {
+export function VaultEntryList({
+  entries,
+  duplicateCountByEntryId,
+  onEdit,
+  onDelete,
+  onCopy,
+}: VaultEntryListProps) {
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [breachResults, setBreachResults] = useState<Record<string, BreachCheckResult>>({});
+  const [breachCheckingId, setBreachCheckingId] = useState<string | null>(null);
+  const [breachErrorById, setBreachErrorById] = useState<Record<string, string>>({});
 
   function toggleReveal(id: string) {
     setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  async function handleCheckBreach(entry: VaultEntry) {
+    setBreachCheckingId(entry.id);
+    setBreachErrorById((prev) => {
+      const next = { ...prev };
+      delete next[entry.id];
+      return next;
+    });
+    try {
+      const result = await checkPasswordBreach(entry.password);
+      setBreachResults((prev) => ({ ...prev, [entry.id]: result }));
+    } catch (error) {
+      setBreachErrorById((prev) => ({
+        ...prev,
+        [entry.id]: error instanceof Error ? error.message : 'Gagal memeriksa kebocoran.',
+      }));
+    } finally {
+      setBreachCheckingId(null);
+    }
   }
 
   if (entries.length === 0) {
@@ -34,6 +65,10 @@ export function VaultEntryList({ entries, onEdit, onDelete, onCopy }: VaultEntry
       {entries.map((entry) => {
         const isRevealed = Boolean(revealedIds[entry.id]);
         const isConfirmingDelete = confirmDeleteId === entry.id;
+        const dupCount = duplicateCountByEntryId[entry.id];
+        const breach = breachResults[entry.id];
+        const breachErr = breachErrorById[entry.id];
+        const isChecking = breachCheckingId === entry.id;
 
         return (
           <li
@@ -44,6 +79,11 @@ export function VaultEntryList({ entries, onEdit, onDelete, onCopy }: VaultEntry
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-semibold text-white">{entry.title}</h3>
+                  {dupCount !== undefined && dupCount >= 2 && (
+                    <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+                      ⚠ Password ganda ({dupCount} entri)
+                    </span>
+                  )}
                   {entry.tags.map((tag) => (
                     <span
                       key={tag}
@@ -84,7 +124,30 @@ export function VaultEntryList({ entries, onEdit, onDelete, onCopy }: VaultEntry
                   >
                     Salin Username
                   </button>
+                  <button
+                    type="button"
+                    disabled={isChecking}
+                    onClick={() => void handleCheckBreach(entry)}
+                    className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-xs text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+                  >
+                    {isChecking ? 'Memeriksa...' : 'Cek Kebocoran (k-Anonymity)'}
+                  </button>
                 </div>
+
+                {breach && (
+                  <p
+                    className={`mt-2 text-xs ${
+                      breach.breached ? 'text-rose-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {breach.breached
+                      ? `⚠ Ditemukan dalam ${breach.count.toLocaleString('id-ID')} kebocoran data! Segera ganti password ini.`
+                      : `Aman — tidak ditemukan pada basis data kebocoran.`}{' '}
+                    <span className="text-slate-500">(Prefix dikirim: {breach.prefixSent})</span>
+                  </p>
+                )}
+
+                {breachErr && <p className="mt-2 text-xs text-rose-300">{breachErr}</p>}
 
                 {entry.url && (
                   <p className="mt-2 truncate text-xs text-slate-400">

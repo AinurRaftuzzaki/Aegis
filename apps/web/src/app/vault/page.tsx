@@ -7,6 +7,7 @@ import { CRYPTO_FORMAT_VERSION, type VaultEntry, type VaultPayloadV1 } from '@ae
 import { ApiError, fetchVault, updateVault } from '@/lib/api-client';
 import { ClipboardAutoClearManager, type ClipboardStatus } from '@/lib/clipboard';
 import { decryptVault, encryptVault } from '@/lib/crypto';
+import { findDuplicatePasswords } from '@/lib/security-audit';
 import { useVaultSession } from '@/lib/vault-session';
 import { VaultEntryList } from '@/components/vault/VaultEntryList';
 import { VaultEntryModal, type VaultEntryFormValues } from '@/components/vault/VaultEntryModal';
@@ -183,6 +184,8 @@ export default function VaultPage() {
     router.push('/login');
   }
 
+  const duplicateAudit = useMemo(() => findDuplicatePasswords(entries), [entries]);
+
   const allTags = useMemo(() => {
     const tagSet = new Set<string>();
     for (const entry of entries) {
@@ -357,6 +360,25 @@ export default function VaultPage() {
         </div>
       )}
 
+      {duplicateAudit.affectedEntryCount > 0 && (
+        <div
+          role="status"
+          className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <strong>Peringatan Password Ganda (dihitung lokal):</strong> Ditemukan{' '}
+          {duplicateAudit.affectedEntryCount} entri yang memakai ulang{' '}
+          {duplicateAudit.duplicateGroupCount} password yang sama. Gunakan password unik per
+          layanan.
+        </div>
+      )}
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-2.5 text-xs text-slate-400">
+        <strong className="text-slate-300">Privasi Cek Kebocoran (k-Anonymity):</strong> Saat Anda
+        menekan <em>Cek Kebocoran</em>, browser menghitung hash SHA-1 secara lokal dan{' '}
+        <strong>hanya mengirim 5 karakter hex pertama</strong> ke API HIBP Pwned Passwords.
+        Pencocokan sisa hash dilakukan sepenuhnya di browser Anda.
+      </div>
+
       {showGenerator && (
         <div className="mt-6">
           <PasswordGeneratorPanel
@@ -425,6 +447,7 @@ export default function VaultPage() {
         ) : (
           <VaultEntryList
             entries={filteredEntries}
+            duplicateCountByEntryId={duplicateAudit.duplicateCountByEntryId}
             onEdit={(entry) => {
               setEditingEntry(entry);
               setIsModalOpen(true);
