@@ -7,6 +7,7 @@ import { CRYPTO_FORMAT_VERSION, DEFAULT_ARGON2ID_PARAMS } from '@aegis/shared';
 import { ApiError, registerUser } from '@/lib/api-client';
 import { deriveKeys, encryptVault, generateSalt, toBase64Url } from '@/lib/crypto';
 import { useVaultSession } from '@/lib/vault-session';
+import { PasswordStrengthMeter } from '@/components/security/PasswordStrengthMeter';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -136,6 +137,7 @@ export default function RegisterPage() {
                 {showPassword ? 'Sembunyi' : 'Lihat'}
               </button>
             </div>
+            <PasswordStrengthMeter password={masterPassword} />
           </div>
 
           <div>

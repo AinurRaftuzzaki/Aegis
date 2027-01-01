@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import type { VaultEntry } from '@aegis/shared';
+import { generateRandomPassword } from '@/lib/password-generator';
+import { PasswordStrengthMeter } from '@/components/security/PasswordStrengthMeter';
 
 export interface VaultEntryFormValues {
   title: string;
@@ -15,6 +17,7 @@ export interface VaultEntryFormValues {
 interface VaultEntryModalProps {
   isOpen: boolean;
   editingEntry: VaultEntry | null;
+  initialPassword?: string | undefined;
   isSaving: boolean;
   onClose: () => void;
   onSave: (values: VaultEntryFormValues) => Promise<void>;
@@ -23,6 +26,7 @@ interface VaultEntryModalProps {
 export function VaultEntryModal({
   isOpen,
   editingEntry,
+  initialPassword,
   isSaving,
   onClose,
   onSave,
@@ -47,13 +51,13 @@ export function VaultEntryModal({
     } else {
       setTitle('');
       setUsername('');
-      setPassword('');
+      setPassword(initialPassword ?? '');
       setUrl('');
       setNotes('');
       setTagsText('');
     }
     setShowPassword(false);
-  }, [isOpen, editingEntry]);
+  }, [isOpen, editingEntry, initialPassword]);
 
   if (!isOpen) {
     return null;
@@ -131,9 +135,30 @@ export function VaultEntryModal({
           </div>
 
           <div>
-            <label htmlFor="entry-password" className="block text-sm font-medium text-slate-200">
-              Password *
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="entry-password" className="block text-sm font-medium text-slate-200">
+                Password *
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPassword(
+                    generateRandomPassword({
+                      length: 20,
+                      lowercase: true,
+                      uppercase: true,
+                      digits: true,
+                      symbols: true,
+                      excludeAmbiguous: false,
+                    }),
+                  );
+                  setShowPassword(true);
+                }}
+                className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
+              >
+                Generate Password Kuat
+              </button>
+            </div>
             <div className="relative mt-1">
               <input
                 id="entry-password"
@@ -152,6 +177,7 @@ export function VaultEntryModal({
                 {showPassword ? 'Sembunyi' : 'Lihat'}
               </button>
             </div>
+            <PasswordStrengthMeter password={password} />
           </div>
 
           <div>

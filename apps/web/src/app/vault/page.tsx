@@ -9,6 +9,7 @@ import { decryptVault, encryptVault } from '@/lib/crypto';
 import { useVaultSession } from '@/lib/vault-session';
 import { VaultEntryList } from '@/components/vault/VaultEntryList';
 import { VaultEntryModal, type VaultEntryFormValues } from '@/components/vault/VaultEntryModal';
+import { PasswordGeneratorPanel } from '@/components/vault/PasswordGeneratorPanel';
 
 export default function VaultPage() {
   const router = useRouter();
@@ -25,6 +26,8 @@ export default function VaultPage() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<VaultEntry | null>(null);
+  const [prefilledPassword, setPrefilledPassword] = useState<string | undefined>(undefined);
+  const [showGenerator, setShowGenerator] = useState(false);
 
   const loadAndDecryptVault = useCallback(async () => {
     if (!encryptionKey) return;
@@ -226,8 +229,16 @@ export default function VaultPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => setShowGenerator((prev) => !prev)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+          >
+            {showGenerator ? 'Tutup Generator' : 'Generator Password'}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setEditingEntry(null);
+              setPrefilledPassword(undefined);
               setIsModalOpen(true);
             }}
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
@@ -280,6 +291,19 @@ export default function VaultPage() {
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {showGenerator && (
+        <div className="mt-6">
+          <PasswordGeneratorPanel
+            onCopy={handleCopy}
+            onUsePassword={(generated) => {
+              setEditingEntry(null);
+              setPrefilledPassword(generated);
+              setIsModalOpen(true);
+            }}
+          />
         </div>
       )}
 
@@ -355,10 +379,12 @@ export default function VaultPage() {
       <VaultEntryModal
         isOpen={isModalOpen}
         editingEntry={editingEntry}
+        initialPassword={prefilledPassword}
         isSaving={isSaving}
         onClose={() => {
           setIsModalOpen(false);
           setEditingEntry(null);
+          setPrefilledPassword(undefined);
         }}
         onSave={handleSaveEntry}
       />
