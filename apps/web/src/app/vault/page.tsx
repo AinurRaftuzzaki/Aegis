@@ -26,6 +26,7 @@ export default function VaultPage() {
     idleSecondsRemaining,
     setIdleTimeoutSeconds,
     setUnlockedSession,
+    clearSession,
     lock,
     logout,
   } = useVaultSession();
@@ -154,13 +155,18 @@ export default function VaultPage() {
     await persistEntries(nextEntries);
     setIsModalOpen(false);
     setEditingEntry(null);
+    setPrefilledPassword(undefined);
     setToastMessage(editingEntry ? 'Entri diperbarui & dienkripsi.' : 'Entri ditambahkan.');
   }
 
   async function handleDeleteEntry(entryId: string) {
     const nextEntries = entries.filter((item) => item.id !== entryId);
-    await persistEntries(nextEntries);
-    setToastMessage('Entri dihapus dari vault.');
+    try {
+      await persistEntries(nextEntries);
+      setToastMessage('Entri dihapus dari vault.');
+    } catch {
+      // Error banner is already set by persistEntries
+    }
   }
 
   async function handleCopy(value: string, label: string) {
@@ -509,7 +515,8 @@ export default function VaultPage() {
         onLoggedOutAll={() => {
           setEntries([]);
           void clipboardManagerRef.current?.clearNow();
-          void logout().then(() => router.push('/login'));
+          clearSession();
+          router.push('/login');
         }}
       />
     </main>

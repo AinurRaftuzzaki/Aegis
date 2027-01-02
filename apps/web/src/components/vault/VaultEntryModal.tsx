@@ -81,14 +81,18 @@ export function VaultEntryModal({
       .map((t) => t.trim())
       .filter((t) => t.length > 0);
 
-    await onSave({
-      title: title.trim(),
-      username: username.trim(),
-      password,
-      url: url.trim(),
-      notes: notes.trim(),
-      tags: Array.from(new Set(tags)),
-    });
+    try {
+      await onSave({
+        title: title.trim(),
+        username: username.trim(),
+        password,
+        url: url.trim(),
+        notes: notes.trim(),
+        tags: Array.from(new Set(tags)),
+      });
+    } catch {
+      // Error banner is handled by parent vault page; prevent unhandled rejection
+    }
   }
 
   return (

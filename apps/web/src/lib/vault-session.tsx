@@ -30,6 +30,7 @@ interface VaultSessionContextValue {
   idleSecondsRemaining: number;
   setIdleTimeoutSeconds: (seconds: number) => void;
   setUnlockedSession: (user: SessionUser, encryptionKey: CryptoKey) => void;
+  clearSession: () => void;
   lock: (reason?: LockReason) => void;
   logout: () => Promise<void>;
 }
@@ -67,15 +68,19 @@ export function VaultSessionProvider({ children }: { children: ReactNode }) {
     setLockReason(reason);
   }, []);
 
+  const clearSession = useCallback(() => {
+    setEncryptionKey(null);
+    setUser(null);
+    setLockReason(null);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await logoutUser();
     } finally {
-      setEncryptionKey(null);
-      setUser(null);
-      setLockReason(null);
+      clearSession();
     }
-  }, []);
+  }, [clearSession]);
 
   const setIdleTimeoutSeconds = useCallback((seconds: number) => {
     setIdleTimeoutSecondsState(seconds);
@@ -140,6 +145,7 @@ export function VaultSessionProvider({ children }: { children: ReactNode }) {
       idleSecondsRemaining,
       setIdleTimeoutSeconds,
       setUnlockedSession,
+      clearSession,
       lock,
       logout,
     }),
@@ -152,6 +158,7 @@ export function VaultSessionProvider({ children }: { children: ReactNode }) {
       idleSecondsRemaining,
       setIdleTimeoutSeconds,
       setUnlockedSession,
+      clearSession,
       lock,
       logout,
     ],
