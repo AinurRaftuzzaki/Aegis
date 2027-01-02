@@ -20,6 +20,8 @@ import {
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
+const DUMMY_SCRYPT_HASH =
+  'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 export interface AuthRouteOptions {
   users: UserRepository;
@@ -143,6 +145,8 @@ export async function registerAuthRoutes(
     const user = users.findByEmail(email);
 
     if (!user) {
+      // Equalize timing with scrypt verification to prevent email enumeration via response latency
+      await verifyAuthKey(kAuth, DUMMY_SCRYPT_HASH);
       return reply.code(401).send({
         error: 'InvalidCredentials',
         message: 'Invalid email or master password',

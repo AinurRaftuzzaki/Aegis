@@ -499,9 +499,11 @@ export default function VaultPage() {
         }}
         onImportEntries={async (imported) => {
           const existingIds = new Set(entries.map((e) => e.id));
-          const normalized = imported.map((item) =>
-            existingIds.has(item.id) ? { ...item, id: globalThis.crypto.randomUUID() } : item,
-          );
+          const normalized = imported.map((item) => {
+            const nextId = existingIds.has(item.id) ? globalThis.crypto.randomUUID() : item.id;
+            existingIds.add(nextId);
+            return nextId === item.id ? item : { ...item, id: nextId };
+          });
           await persistEntries([...normalized, ...entries]);
         }}
         onLoggedOutAll={() => {

@@ -12,6 +12,19 @@ interface VaultEntryListProps {
   onCopy: (value: string, label: string) => Promise<void>;
 }
 
+function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function breachStateKey(entry: VaultEntry): string {
+  return `${entry.id}:${entry.password}`;
+}
+
 export function VaultEntryList({
   entries,
   duplicateCountByEntryId,
@@ -30,19 +43,20 @@ export function VaultEntryList({
   }
 
   async function handleCheckBreach(entry: VaultEntry) {
+    const stateKey = breachStateKey(entry);
     setBreachCheckingId(entry.id);
     setBreachErrorById((prev) => {
       const next = { ...prev };
-      delete next[entry.id];
+      delete next[stateKey];
       return next;
     });
     try {
       const result = await checkPasswordBreach(entry.password);
-      setBreachResults((prev) => ({ ...prev, [entry.id]: result }));
+      setBreachResults((prev) => ({ ...prev, [stateKey]: result }));
     } catch (error) {
       setBreachErrorById((prev) => ({
         ...prev,
-        [entry.id]: error instanceof Error ? error.message : 'Gagal memeriksa kebocoran.',
+        [stateKey]: error instanceof Error ? error.message : 'Gagal memeriksa kebocoran.',
       }));
     } finally {
       setBreachCheckingId(null);
@@ -66,8 +80,9 @@ export function VaultEntryList({
         const isRevealed = Boolean(revealedIds[entry.id]);
         const isConfirmingDelete = confirmDeleteId === entry.id;
         const dupCount = duplicateCountByEntryId[entry.id];
-        const breach = breachResults[entry.id];
-        const breachErr = breachErrorById[entry.id];
+        const stateKey = breachStateKey(entry);
+        const breach = breachResults[stateKey];
+        const breachErr = breachErrorById[stateKey];
         const isChecking = breachCheckingId === entry.id;
 
         return (
@@ -152,14 +167,18 @@ export function VaultEntryList({
                 {entry.url && (
                   <p className="mt-2 truncate text-xs text-slate-400">
                     <span className="text-slate-500">URL:</span>{' '}
-                    <a
-                      href={entry.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-400 hover:underline"
-                    >
-                      {entry.url}
-                    </a>
+                    {isSafeHttpUrl(entry.url) ? (
+                      <a
+                        href={entry.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-400 hover:underline"
+                      >
+                        {entry.url}
+                      </a>
+                    ) : (
+                      <span className="text-slate-300">{entry.url}</span>
+                    )}
                   </p>
                 )}
 
